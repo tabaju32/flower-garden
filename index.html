@@ -187,6 +187,7 @@ async function signOut(){await sb.auth.signOut()}
 async function loadData(){if(!sb)return;let [fr,fl,links]=await Promise.all([sb.from('friends').select('*').order('name'),sb.from('flowers').select('*').order('created_at',{ascending:false}),sb.from('flower_friends').select('flower_id,friend_id')]);if(fr.error||fl.error||links.error){const e=fr.error||fl.error||links.error;setNotice('舊資料讀取失敗：'+e.message+'（'+(e.code||'無錯誤代碼')+'）。');await loadCatalog();return}friends=fr.data||[];flowers=fl.data||[];flowerLinks=links.data||[];setNotice('雲端已連線。');render();await loadCatalog()}
 function render(){ $('friendCount').textContent=friends.length;$('flowerCount').textContent=catalogFlowers.length;$('recordCount').textContent=catalogOwned.length;$('fFriends').innerHTML=friends.map(f=>`<label class="friend-choice"><input type="checkbox" value="${f.id}">${esc(f.name)}</label>`).join('');renderFlowers();$('friendsList').innerHTML=friends.length?friends.map(f=>`<article class="card"><b>♡ ${esc(f.name)}</b><p>${catalogOwned.filter(x=>x.friend_id===f.id).length} 種已收藏花種</p>${isAdmin?`<div class="actions"><button class="soft" onclick="editFriend('${f.id}')">編輯名稱</button><button class="danger" onclick="deleteFriend('${f.id}')">刪除</button></div>`:''}</article>`).join(''):'<div class="empty">目前還沒有好友資料。</div>'}
 function renderFlowers(){
+ if(ownedSearchShouldDefer())return;
  const q=$('search').value.trim().toLowerCase();
  const matching=flowers.filter(f=>!q||String(f.name||'').toLowerCase().includes(q));
  const filter=$('friendFilter');
@@ -203,6 +204,7 @@ function renderFlowers(){
 }
 
 function renderCatalogOwners(){
+ if(ownedSearchShouldDefer())return;
  const q=$('search').value.trim().toLocaleLowerCase();
  const selectedFriendId=$('friendFilter').value;
  const selectedFriend=friends.find(f=>String(f.id)===String(selectedFriendId));
@@ -458,27 +460,40 @@ async function saveSearchNote(){
  finally{btn.disabled=false;btn.textContent='儲存備註';}
 }
 $('searchNoteModal').addEventListener('click',e=>{if(e.target===$('searchNoteModal'))closeSearchNoteModal();});
-document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>view(b.dataset.view));// V18.1: Android / Chinese IME-safe search. Do not redraw cards while composing.
+document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>view(b.dataset.view));// V18.2: Keep Android Chinese IME stable during initial cloud loading.
+// Cloud/auth callbacks may finish while the user is selecting Chinese characters.
 let ownedSearchTimer=null;
 let ownedSearchComposing=false;
+let ownedSearchAllowRender=false;
 const ownedSearchInput=$('search');
+function ownedSearchShouldDefer(){
+ return !ownedSearchAllowRender && (ownedSearchComposing || document.activeElement===ownedSearchInput);
+}
+function flushOwnedSearch(){
+ if(ownedSearchComposing)return;
+ ownedSearchAllowRender=true;
+ try{renderFlowers();}finally{ownedSearchAllowRender=false;}
+}
 function queueOwnedSearch(){
-  clearTimeout(ownedSearchTimer);
-  ownedSearchTimer=setTimeout(()=>{
-    if(!ownedSearchComposing)renderFlowers();
-  },300);
+ clearTimeout(ownedSearchTimer);
+ ownedSearchTimer=setTimeout(flushOwnedSearch,350);
 }
 ownedSearchInput.addEventListener('compositionstart',()=>{
-  ownedSearchComposing=true;
-  clearTimeout(ownedSearchTimer);
+ ownedSearchComposing=true;
+ clearTimeout(ownedSearchTimer);
 });
 ownedSearchInput.addEventListener('compositionend',()=>{
-  ownedSearchComposing=false;
-  queueOwnedSearch();
+ ownedSearchComposing=false;
+ queueOwnedSearch();
 });
 ownedSearchInput.addEventListener('input',event=>{
-  if(ownedSearchComposing||event.isComposing)return;
-  queueOwnedSearch();
+ if(ownedSearchComposing||event.isComposing)return;
+ queueOwnedSearch();
+});
+ownedSearchInput.addEventListener('blur',()=>{
+ ownedSearchComposing=false;
+ clearTimeout(ownedSearchTimer);
+ flushOwnedSearch();
 });
 $('friendFilter').onchange=renderFlowers;$('catalogSearch').oninput=renderCatalog;$('catalogFriend').onchange=()=>{$('catalogOwnedFilter').value=$('catalogFriend').value?'owned':'all';renderCatalog();};$('catalogOwnedFilter').onchange=renderCatalog;
 (async()=>{let c=config();$('sbUrl').value=c.url;$('sbKey').value=c.key;if(c.url&&c.key)await initCloud()})();
