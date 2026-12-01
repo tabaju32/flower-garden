@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#f7f3eb"><meta name="flower-version" content="admin-catalog-v18"><title>花神宮競賽用花種圖鑑</title>
+<meta name="theme-color" content="#f7f3eb"><meta name="flower-version" content="admin-catalog-v18.1"><title>花神宮競賽用花種圖鑑</title>
 <meta property="og:type" content="website">
 <meta property="og:title" content="花神宮競賽用花種圖鑑">
 <meta property="og:description" content="花神宮競賽花種收藏與好友共享圖鑑">
@@ -458,7 +458,29 @@ async function saveSearchNote(){
  finally{btn.disabled=false;btn.textContent='儲存備註';}
 }
 $('searchNoteModal').addEventListener('click',e=>{if(e.target===$('searchNoteModal'))closeSearchNoteModal();});
-document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>view(b.dataset.view));$('search').oninput=renderFlowers;$('friendFilter').onchange=renderFlowers;$('catalogSearch').oninput=renderCatalog;$('catalogFriend').onchange=()=>{$('catalogOwnedFilter').value=$('catalogFriend').value?'owned':'all';renderCatalog();};$('catalogOwnedFilter').onchange=renderCatalog;
+document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>view(b.dataset.view));// V18.1: Android / Chinese IME-safe search. Do not redraw cards while composing.
+let ownedSearchTimer=null;
+let ownedSearchComposing=false;
+const ownedSearchInput=$('search');
+function queueOwnedSearch(){
+  clearTimeout(ownedSearchTimer);
+  ownedSearchTimer=setTimeout(()=>{
+    if(!ownedSearchComposing)renderFlowers();
+  },300);
+}
+ownedSearchInput.addEventListener('compositionstart',()=>{
+  ownedSearchComposing=true;
+  clearTimeout(ownedSearchTimer);
+});
+ownedSearchInput.addEventListener('compositionend',()=>{
+  ownedSearchComposing=false;
+  queueOwnedSearch();
+});
+ownedSearchInput.addEventListener('input',event=>{
+  if(ownedSearchComposing||event.isComposing)return;
+  queueOwnedSearch();
+});
+$('friendFilter').onchange=renderFlowers;$('catalogSearch').oninput=renderCatalog;$('catalogFriend').onchange=()=>{$('catalogOwnedFilter').value=$('catalogFriend').value?'owned':'all';renderCatalog();};$('catalogOwnedFilter').onchange=renderCatalog;
 (async()=>{let c=config();$('sbUrl').value=c.url;$('sbKey').value=c.key;if(c.url&&c.key)await initCloud()})();
 </script>
 </body></html>
